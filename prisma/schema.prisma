@@ -1,11 +1,8 @@
 // prisma/schema.prisma
-
 datasource db {
   provider  = "postgresql"
-  // POOLED url for runtime (from .env)
-  url       = env("DATABASE_URL")
-  // DIRECT url for migrations (from .env)
-  directUrl = env("DIRECT_URL")
+  url       = env("DATABASE_URL")   // pooled for runtime
+  directUrl = env("DIRECT_URL")     // direct for migrations
 }
 
 generator client {
@@ -19,6 +16,7 @@ enum TransactionType {
 
 model Transaction {
   id          Int              @id @default(autoincrement())
+  userId      String
   amount      Decimal
   description String
   category    String
@@ -27,7 +25,7 @@ model Transaction {
   createdAt   DateTime         @default(now())
   updatedAt   DateTime         @updatedAt
 
-  @@index([date])
+  @@index([userId, date])
   @@index([category])
   @@index([type])
 }

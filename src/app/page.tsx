@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { upsertTransaction, deleteTransaction, importCsv } from "./actions";
 import { CsvExportButton } from "./components/CsvExportButton";
 import { CategoryPie, MonthlyBar } from "./components/Charts";
+import { auth } from "@clerk/nextjs/server";
 
 const CATEGORIES = [
   "Salary",
@@ -31,36 +32,40 @@ export default async function Home({
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const sp = await searchParams;
+
+  const { userId } = await auth();
+  if (!userId) return null;
+
   const categoryFilter = sp.category ?? "";
   const sort = sp.sort ?? "date"; // date | amount | category | type | description
-  const order: "asc" | "desc" =
-    (sp.order as any) === "asc" ? "asc" : "desc";
+  const order: "asc" | "desc" = (sp.order as any) === "asc" ? "asc" : "desc";
   const editId = sp.editId ? Number(sp.editId) : undefined;
 
-  const where = { ...(categoryFilter ? { category: categoryFilter } : {}) } as any;
+  const where = {
+    userId,
+    ...(categoryFilter ? { category: categoryFilter } : {}),
+  } as any;
   const orderBy = [{ [sort]: order }] as any;
 
   const [rows, editTxn] = await Promise.all([
     prisma.transaction.findMany({ where, orderBy, take: 500 }),
-    editId ? prisma.transaction.findUnique({ where: { id: editId } }) : null,
+    editId ? prisma.transaction.findFirst({ where: { id: editId, userId } }) : null,
   ]);
 
-  // Make rows safe for client props (no Decimal/Date objects)
-type CsvRow = {
-  amount: number;
-  description: string;
-  category: string;
-  type: "INCOME" | "EXPENSE";
-  date: string; // ISO date string
-};
-const csvRows: CsvRow[] = rows.map((r) => ({
-  amount: Number(r.amount),                           // Decimal -> number
-  description: r.description,
-  category: r.category,
-  type: r.type as "INCOME" | "EXPENSE",
-  date: new Date(r.date).toISOString(),              // Date -> string
-}));
-
+  type CsvRow = {
+    amount: number;
+    description: string;
+    category: string;
+    type: "INCOME" | "EXPENSE";
+    date: string; // ISO date string
+  };
+  const csvRows: CsvRow[] = rows.map((r) => ({
+    amount: Number(r.amount), // Decimal -> number
+    description: r.description,
+    category: r.category,
+    type: r.type as "INCOME" | "EXPENSE",
+    date: new Date(r.date).toISOString(), // Date -> string
+  }));
 
   const totals = rows.reduce(
     (acc, r) => {
@@ -111,18 +116,22 @@ const csvRows: CsvRow[] = rows.map((r) => ({
       <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="p-4 rounded-lg border bg-white">
           <div className="text-slate-500">Income</div>
-          <div className="text-2xl font-semibold">{formatMoney(totals.income)}</div>
+          <div className="text-2xl font-semibold text-emerald-600">
+            {formatMoney(totals.income)}
+          </div>
         </div>
         <div className="p-4 rounded-lg border bg-white">
           <div className="text-slate-500">Expenses</div>
-          <div className="text-2xl font-semibold">{formatMoney(totals.expense)}</div>
+          <div className="text-2xl font-semibold text-rose-600">
+            {formatMoney(totals.expense)}
+          </div>
         </div>
         <div className="p-4 rounded-lg border bg-white">
           <div className="text-slate-500">Balance</div>
           <div
             className={cn(
               "text-2xl font-semibold",
-              balance >= 0 ? "text-emerald-600" : "text-rose-600"
+              balance >= 0 ? "text-black" : "text-rose-600"
             )}
           >
             {formatMoney(balance)}
@@ -147,7 +156,7 @@ const csvRows: CsvRow[] = rows.map((r) => ({
               type="number"
               step="0.01"
               required
-              className="mt-1 w-full border rounded px-3 py-2"
+              className="mt-1 w-full border rounded px-3 py-2 bg-white text-slate-900"
               defaultValue={editTxn ? String(editTxn.amount) : ""}
             />
           </div>
@@ -156,7 +165,7 @@ const csvRows: CsvRow[] = rows.map((r) => ({
             <input
               name="description"
               required
-              className="mt-1 w-full border rounded px-3 py-2"
+              className="mt-1 w-full border rounded px-3 py-2 bg-white text-slate-900"
               defaultValue={editTxn?.description ?? ""}
             />
           </div>
@@ -164,7 +173,7 @@ const csvRows: CsvRow[] = rows.map((r) => ({
             <label className="text-sm text-slate-600">Category</label>
             <select
               name="category"
-              className="mt-1 w-full border rounded px-3 py-2"
+              className="mt-1 w-full border rounded px-3 py-2 bg-white text-slate-900"
               defaultValue={editTxn?.category ?? "Other"}
             >
               {CATEGORIES.map((c) => (
@@ -178,7 +187,7 @@ const csvRows: CsvRow[] = rows.map((r) => ({
             <label className="text-sm text-slate-600">Type</label>
             <select
               name="type"
-              className="mt-1 w-full border rounded px-3 py-2"
+              className="mt-1 w-full border rounded px-3 py-2 bg-white text-slate-900"
               defaultValue={editTxn?.type ?? "EXPENSE"}
             >
               <option value="INCOME">Income</option>
@@ -190,7 +199,7 @@ const csvRows: CsvRow[] = rows.map((r) => ({
             <input
               name="date"
               type="date"
-              className="mt-1 w-full border rounded px-3 py-2"
+              className="mt-1 w-full border rounded px-3 py-2 bg-white text-slate-900"
               defaultValue={
                 editTxn
                   ? new Date(editTxn.date).toISOString().slice(0, 10)
@@ -217,7 +226,7 @@ const csvRows: CsvRow[] = rows.map((r) => ({
           <label className="text-sm text-slate-600">Filter by category</label>
           <select
             name="category"
-            className="border rounded px-3 py-2"
+            className="border rounded px-3 py-2 bg-white text-slate-900"
             defaultValue={categoryFilter}
           >
             <option value="">All</option>
@@ -232,7 +241,12 @@ const csvRows: CsvRow[] = rows.map((r) => ({
 
         <div className="flex gap-2">
           <form action={importCsv} className="flex items-center gap-2">
-            <input type="file" name="file" accept=".csv" className="border rounded px-3 py-2" />
+            <input
+              type="file"
+              name="file"
+              accept=".csv"
+              className="border rounded px-3 py-2 bg-white text-slate-900"
+            />
             <button className="px-3 py-2 rounded border">Import CSV</button>
           </form>
 
